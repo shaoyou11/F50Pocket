@@ -62,4 +62,4 @@ open F50Pocket.xcodeproj
 
 感谢 [UFI-TOOLS](https://github.com/kanoqwq/UFI-TOOLS) 的设备接口文档。相关项目可参考 [MiFiBar](https://github.com/xxooioo/MiFiBar) 和 [f50pro-suite](https://github.com/yushu-ing/f50pro-suite)。
 
-随附的 SMBClient 保留[原 MIT 许可](Vendor/SMBClient/LICENSE)。本仓库自有代码和设计暂未指定开源许可证。公开可见不代表授予再分发或商业使用许可。
+F50Pocket 采用 [MIT 许可证](LICENSE)。随附的 SMBClient 保留其[原 MIT 许可证及版权声明](Vendor/SMBClient/LICENSE)。
