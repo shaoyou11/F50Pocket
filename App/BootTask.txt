@@ -1,0 +1,52 @@
+# Configure only our own UFI-TOOLS startup entry. Use the UFI editor’s storage view. Never run the existing script.
+boot=/sdcard/ufi_tools_boot.sh
+base=/data/data/com.minikano.f50_sms/files
+case "$mode" in check|on|off) ;; *) echo conflict; exit;; esac
+[ "$folder" = "@FOLDER@" ] || { echo conflict; exit; }
+work="$base/$folder"
+[ ! -L "$work" ] || { echo conflict; exit; }
+umask 077
+tag="# F50Pocket SMS $folder"
+if [ ! -f "$boot" ] || [ ! -r "$boot" ] || [ -L "$boot" ]; then echo storage; exit; fi
+entry=$(cat <<'LINE'
+( tool=/data/data/com.minikano.f50_sms/files/ufi_req; i=0; while [ "$i" -lt 36 ]; do i=$((i+1)); sleep 5; [ "$(sha256sum "$tool" | cut -d' ' -f1)" = "29cb291f5fa9e1c60f12c1ab048ebeda7011b19f8107cccf23c4a9e27f79f59b" ] || continue; "$tool" -host 127.0.0.1:@PORT@ -t 7 -X POST -e /api/user_shell -d '{"command":"cd /data/data/com.minikano.f50_sms/files/@FOLDER@ && { test -e test-on-boot || echo first > test-on-boot; } && sh monitor resume"}' | grep -q '"content":[[:space:]]*"ready' && break; done ) </dev/null >/dev/null 2>&1 & # F50Pocket SMS @FOLDER@
+LINE
+)
+legacy=$(printf '%s' "$entry" | sed 's/{ test -e test-on-boot || echo first > test-on-boot; } && //')
+cr=$(printf '\r')
+for candidate in "$entry" "$legacy" "$entry$cr" "$legacy$cr"; do
+  if grep -qxF "$candidate" "$boot"; then entry=$candidate; break; fi
+done
+present() { grep -qxF "$entry" "$boot"; }
+if grep -qF "$tag" "$boot" && ! present; then echo conflict; exit; fi
+if [ "$mode" = check ]; then
+  if present; then
+    if [ "$(cat "$work/boot_ok" 2>/dev/null)" = "$(cat /proc/sys/kernel/random/boot_id)" ] && [ -s "$work/boot_ok" ]; then echo restored; else echo on; fi
+  else echo off; fi
+  exit
+fi
+if [ "$mode" = off ] && ! present; then echo off; exit; fi
+if [ ! -w "$boot" ]; then echo storage; exit; fi
+if ! sh -n "$boot" 2>/dev/null; then echo syntax; exit; fi
+if [ "$mode" = on ]; then
+  if present; then echo on; exit; fi
+  [ -s "$work/session" ] && [ -s "$work/monitor" ] || { echo missing; exit; }
+  [ "$(sha256sum "$base/ufi_req" | cut -d' ' -f1)" = "29cb291f5fa9e1c60f12c1ab048ebeda7011b19f8107cccf23c4a9e27f79f59b" ] || { echo version; exit; }
+fi
+# Exclusive temporary directory on the same volume. Never reuse stale staging files.
+tmp=$(mktemp -d /sdcard/.f50-boot-XXXXXXXX) || { echo storage; exit; }
+cd "$tmp" || { echo storage; exit; }
+cp "$boot" boot.before || { echo storage; exit; }
+if [ "$mode" = on ]; then
+  cp boot.before boot.after || { echo storage; exit; }
+  if [ -s boot.before ] && [ -n "$(tail -c 1 boot.before)" ]; then printf '\n' >> boot.after; fi
+  printf '%s\n' "$entry" >> boot.after || { echo storage; exit; }
+else
+  grep -vxF "$entry" boot.before > boot.after || [ "$?" = 1 ] || { echo storage; exit; }
+fi
+sh -n boot.after && cmp -s "$boot" boot.before || { echo conflict; exit; }
+expected=$(sha256sum boot.after | cut -d' ' -f1)
+[ -n "$expected" ] && mv boot.after "$boot" && [ "$(sha256sum "$boot" | cut -d' ' -f1)" = "$expected" ] || { echo storage; exit; }
+unlink boot.before
+cd / && rmdir "$tmp"
+echo "$mode"

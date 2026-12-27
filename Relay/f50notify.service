@@ -1,0 +1,17 @@
+[Unit]
+Description=F50 SMS event push
+After=network-online.target
+[Service]
+User=f50notify
+Group=f50notify
+ExecStart=/usr/bin/node /opt/f50notify/relay.cjs
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/f50notify
+UMask=0077
+[Install]
+WantedBy=multi-user.target

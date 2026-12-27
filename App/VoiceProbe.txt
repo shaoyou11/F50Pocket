@@ -1,0 +1,35 @@
+# Read only static audio capabilities. No media, active call details or identifiers.
+{
+echo "F50-AUDIO-1"
+echo "SDK $(getprop ro.build.version.sdk)"
+echo "ABI $(getprop ro.product.cpu.abi)"
+echo "BOARD $(getprop ro.board.platform)"
+if [ -r /proc/asound/pcm ] && pcm=$(cat /proc/asound/pcm); then
+  echo "PCM visible"
+  printf '%s\n' "$pcm" | head -80 | while IFS= read -r row; do
+    [ -n "$row" ] && echo "NODE $row"
+  done
+else
+  echo "PCM unavailable"
+fi
+for file in /vendor/etc/audio_policy_configuration.xml /odm/etc/audio_policy_configuration.xml /system/etc/audio_policy_configuration.xml /vendor/etc/*audio*policy*.xml /vendor/etc/audio/*policy*.xml; do
+  [ -r "$file" ] || continue
+  echo "POLICY readable"
+  grep -q 'AUDIO_DEVICE_IN_TELEPHONY_RX' "$file" && echo "RX declared"
+  grep -q 'AUDIO_DEVICE_OUT_TELEPHONY_TX' "$file" && echo "TX declared"
+  grep -q 'AUDIO_OUTPUT_FLAG_INCALL_MUSIC' "$file" && echo "INJECT declared"
+  grep -Ei 'route .*([Tt]elephony|[Ii]ncall|[Vv]oice (RX|TX))' "$file" |head -12 |while IFS= read -r line;do echo "ROUTE $line";done
+done
+for name in tinyplay tinycap tinymix tinypcminfo; do
+  command -v "$name" >/dev/null && echo "TOOL $name"
+done
+for dev in /dev/snd/pcmC*;do
+  [ -e "$dev" ] || continue
+  p=none
+  [ -r "$dev" ] && p=read
+  [ -w "$dev" ] && p=write
+  [ -w "$dev" ] && [ -r "$dev" ] && p=both
+  echo "ACCESS ${dev##*/} $p"
+done
+echo "END"
+} 2>/dev/null

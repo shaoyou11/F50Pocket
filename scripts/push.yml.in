@@ -1,0 +1,18 @@
+    entitlements:
+      path: App/F50Pocket.entitlements
+      properties:
+        aps-environment: production
+    preBuildScripts:
+      - name: 配置推送服务证书信任范围
+        inputFiles:
+          - $(SRCROOT)/App/Info.plist
+          - $(SRCROOT)/App/Relay.plist
+        outputFiles:
+          - $(DERIVED_FILE_DIR)/RelayInfo.plist
+        script: |
+          set -eu
+          endpoint=$(/usr/bin/plutil -extract url raw "$SCRIPT_INPUT_FILE_1")
+          host=${endpoint#https://}
+          host=${host%:*}
+          case "$host" in ""|*[!0-9.]*) exit 1;; esac
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSExceptionDomains:$host dict" -c "Add :NSAppTransportSecurity:NSExceptionDomains:$host:NSExceptionAllowsInsecureHTTPLoads bool true" -x -c Print "$SCRIPT_INPUT_FILE_0" > "$SCRIPT_OUTPUT_FILE_0"

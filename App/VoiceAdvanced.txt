@@ -1,0 +1,60 @@
+# Fixed, read-only inventory. Do not open PCM devices or change mixer controls.
+(
+echo F50-AUDIO-2
+echo "SDK $(getprop ro.build.version.sdk)"
+echo "ABI $(getprop ro.product.cpu.abi)"
+echo "BOARD $(getprop ro.board.platform)"
+if [ "$(id -u)" = 0 ]; then echo "MODE admin"; else echo "MODE limited"; fi
+if [ -r /proc/asound/pcm ]; then
+  echo "PCM visible"
+  grep -Ei 'VOICE|VOIP|INCALL|TELEPHONY' /proc/asound/pcm | head -20 | while IFS= read -r row; do
+    echo "NODE $row"
+    card=${row%%-*}
+    num=${row#*-}
+    num=${num%%:*}
+    case "$card-$num" in [0-9][0-9]-[0-9][0-9]) ;; *) continue;; esac
+    card=${card#0}
+    num=${num#0}
+    for dir in c p; do
+      key=pcmC${card}D${num}${dir}
+      dev=/dev/snd/$key
+      [ -c "$dev" ] || continue
+      rights=none
+      [ -r "$dev" ] && rights=read
+      [ -w "$dev" ] && rights=write
+      [ -r "$dev" ] && [ -w "$dev" ] && rights=both
+      echo "ACCESS $key $rights"
+      info=/proc/asound/card$card/pcm$num$dir/sub0/hw_params
+      if [ -r "$info" ]; then
+        grep -E '^(closed$|format: |channels: |rate: |period_size: |buffer_size: )' "$info" | while IFS= read -r param; do echo "PARAM $key $param"; done
+      fi
+    done
+  done
+fi
+for file in /vendor/etc/audio_policy_configuration.xml /odm/etc/audio_policy_configuration.xml /system/etc/audio_policy_configuration.xml /vendor/etc/*audio*policy*.xml /vendor/etc/audio/*policy*.xml; do
+  [ -r "$file" ] || continue
+  echo "POLICY readable"
+  tr '\r\n\t' '   ' < "$file" | tr -s ' ' | tr '>' '\n' | while IFS= read -r line; do
+    case "$line" in
+      *AUDIO_DEVICE_IN_TELEPHONY_RX*) echo "RX declared";;
+      *AUDIO_DEVICE_OUT_TELEPHONY_TX*) echo "TX declared";;
+      *AUDIO_OUTPUT_FLAG_INCALL_MUSIC*) echo "INJECT declared";;
+    esac
+    case "$line" in
+      *'<route '*|*'<mixPort '*|*'<devicePort '*) port=no
+        case "$line" in
+          *[Tt]elephony*|*INCALL*|*[Ii]ncall*|*[Vv]oice*|*TELEPHONY*) echo "ROUTE <${line##*<}>"; port=yes;;
+        esac;;
+      *'<profile '*) [ "$port" = yes ] && echo "PROFILE <${line##*<}>";;
+      *'</mixPort'*|*'</devicePort'*) port=no;;
+    esac
+  done
+done
+for name in tinyplay tinycap tinymix tinypcminfo; do
+  command -v "$name" >/dev/null && echo "TOOL $name"
+done
+if command -v tinymix >/dev/null && command -v timeout >/dev/null; then
+  timeout 2 tinymix | grep -Ei 'voice|incall|uplink|downlink|vbc.*pcm|call.*(rx|tx)' | head -32 | while IFS= read -r row; do echo "MIX $row"; done
+fi
+echo END
+) 2>/dev/null
